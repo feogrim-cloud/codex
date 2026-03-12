@@ -1,0 +1,18 @@
+{
+  "name": "yandex-seo-monitor",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @app/web",
+    "build": "npm run build --workspace @app/web",
+    "lint": "npm run lint --workspace @app/web",
+    "typecheck": "npm run typecheck --workspace @app/web",
+    "test": "npm run test --workspace @app/web && npm run test --workspace @pkg/integrations",
+    "prisma:generate": "npm run prisma:generate --workspace @pkg/db",
+    "prisma:migrate": "npm run prisma:migrate --workspace @pkg/db"
+  }
+}
