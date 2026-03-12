@@ -1,0 +1,278 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum IntegrationProvider {
+  YANDEX_WEBMASTER
+}
+
+enum JobType {
+  SYNC_OPERATIONAL
+  BACKFILL_HISTORICAL
+  EXPORT_REPORT
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELED
+}
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  passwordHash String
+  name         String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  sessions      Session[]
+  memberships   Membership[]
+  auditLogs     AuditLog[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Workspace {
+  id           String         @id @default(cuid())
+  name         String
+  slug         String         @unique
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  memberships  Membership[]
+  integrations IntegrationConnection[]
+  projects     Project[]
+  syncJobs     SyncJob[]
+  exportJobs   ExportJob[]
+}
+
+model Membership {
+  id          String        @id @default(cuid())
+  userId      String
+  workspaceId String
+  role        WorkspaceRole
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workspaceId])
+  @@index([workspaceId, role])
+}
+
+model IntegrationConnection {
+  id              String               @id @default(cuid())
+  workspaceId     String
+  provider        IntegrationProvider
+  externalUserId  String?
+  status          String
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  workspace       Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  oauthTokens     OAuthToken[]
+  healthChecks    IntegrationHealth[]
+  externalAccount ExternalAccount?
+
+  @@unique([workspaceId, provider])
+}
+
+model OAuthToken {
+  id             String   @id @default(cuid())
+  connectionId   String
+  accessTokenEnc String
+  refreshTokenEnc String?
+  expiresAt      DateTime?
+  scope          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  connection     IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([connectionId])
+}
+
+model IntegrationHealth {
+  id            String   @id @default(cuid())
+  connectionId  String
+  status        String
+  checkedAt     DateTime @default(now())
+  details       Json?
+  connection    IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([connectionId, checkedAt])
+}
+
+model ExternalAccount {
+  id            String   @id @default(cuid())
+  connectionId  String   @unique
+  externalId    String
+  login         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  connection    IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+}
+
+model Project {
+  id                    String   @id @default(cuid())
+  workspaceId           String
+  integrationConnectionId String?
+  name                  String
+  host                  String
+  verified              Boolean  @default(false)
+  mainMirror            String?
+  syncPolicy            Json?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  workspace             Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  queryMetrics          QueryMetricSnapshot[]
+  dailyAggregates       DailyAggregate[]
+  monthlyAggregates     MonthlyAggregate[]
+
+  @@unique([workspaceId, host])
+  @@index([workspaceId])
+}
+
+model Query {
+  id        String   @id @default(cuid())
+  text      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  metrics   QueryMetricSnapshot[]
+
+  @@unique([text])
+}
+
+model QueryMetricSnapshot {
+  id           String   @id @default(cuid())
+  projectId    String
+  queryId      String
+  regionCode   String?
+  device       String?
+  url          String?
+  date         DateTime
+  impressions  Int
+  clicks       Int
+  ctr          Float
+  avgPosition  Float
+  sourceType   String
+  createdAt    DateTime @default(now())
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  query        Query    @relation(fields: [queryId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, queryId, date, regionCode, device, url])
+  @@index([projectId, date])
+  @@index([projectId, regionCode, device, date])
+}
+
+model DailyAggregate {
+  id            String   @id @default(cuid())
+  projectId      String
+  date           DateTime
+  regionCode     String?
+  device         String?
+  impressions    Int
+  clicks         Int
+  ctr            Float
+  avgPosition    Float
+  createdAt      DateTime @default(now())
+  project        Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, date, regionCode, device])
+  @@index([projectId, date])
+}
+
+model MonthlyAggregate {
+  id            String   @id @default(cuid())
+  projectId      String
+  monthStart     DateTime
+  regionCode     String?
+  device         String?
+  impressions    Int
+  clicks         Int
+  ctr            Float
+  avgPosition    Float
+  createdAt      DateTime @default(now())
+  project        Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, monthStart, regionCode, device])
+  @@index([projectId, monthStart])
+}
+
+model SyncJob {
+  id          String   @id @default(cuid())
+  workspaceId String
+  projectId   String?
+  type        JobType
+  status      JobStatus @default(PENDING)
+  payload     Json
+  runAt       DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  attempts    JobAttempt[]
+
+  @@index([workspaceId, status])
+}
+
+model ExportJob {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  projectId     String?
+  status        JobStatus @default(PENDING)
+  format        String
+  filters       Json
+  artifactPath  String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, status])
+}
+
+model JobAttempt {
+  id          String   @id @default(cuid())
+  syncJobId   String
+  attempt     Int
+  status      JobStatus
+  error       String?
+  createdAt   DateTime @default(now())
+  syncJob     SyncJob @relation(fields: [syncJobId], references: [id], onDelete: Cascade)
+
+  @@unique([syncJobId, attempt])
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  workspaceId  String?
+  userId       String?
+  action       String
+  entity       String
+  entityId     String?
+  metadata     Json?
+  createdAt    DateTime @default(now())
+  user         User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+}
